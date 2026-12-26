@@ -9,12 +9,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import numpy as np
 import torch
 from torch import nn
 
 from neurojepa.data import check_counts
 from neurojepa.protocol import EPOCHS, UPDATES, select, validate_at
-from neurojepa.report import load, summarize, table
+from neurojepa.report import load, load_roc, summarize, table
 from neurojepa.train import evaluate, fit, reload_best
 
 
@@ -54,6 +55,23 @@ class ProtocolTests(unittest.TestCase):
                 row["participant"] = 1
         with self.assertRaises(ValueError):
             check_counts(rows)
+
+    def test_validation_curves_match_all_six_selections(self):
+        epochs, _ = load()
+        selected, _, _ = summarize(epochs)
+        curves = load_roc(selected)
+        self.assertEqual(len(curves), 6)
+        for key, points in curves.items():
+            # There are 159 trials in each class. Count correctly ranked
+            # positive-negative pairs, giving tied scores half credit.
+            counts = np.asarray(points) * 159
+            np.testing.assert_allclose(counts, np.rint(counts), atol=1e-10)
+            fp, tp = np.rint(counts).T
+            wins = (np.diff(fp) * (tp[:-1] + tp[1:]) / 2).sum()
+            self.assertAlmostEqual(wins / 159**2, selected[key]["val_auroc"], places=12)
+        selected[42, "joint"]["epoch"] += 1
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            load_roc(selected)
 
     def test_reference_selection_and_intervals(self):
         epochs, steps = load()

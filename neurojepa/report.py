@@ -93,6 +93,33 @@ def table(selected, gains, intervals):
     return "\n".join(lines) + "\n"
 
 
+def load_roc(selected):
+    """Check each ordered validation curve against its selected epoch and AUROC."""
+    import numpy as np
+
+    curves = {key: [] for key in selected}
+    with (RESULTS / "roc.csv").open() as f:
+        for row in csv.DictReader(f):
+            key = int(row["seed"]), row["method"]
+            if int(row["epoch"]) != selected[key]["epoch"]:
+                raise ValueError(f"Wrong ROC checkpoint for {key}")
+            curves[key].append((float(row["fpr"]), float(row["tpr"])))
+    for key, points in curves.items():
+        if (
+            not points
+            or points[0] != (0, 0)
+            or points[-1] != (1, 1)
+            or np.any(np.diff(points, axis=0) < 0)
+        ):
+            raise ValueError(f"Incomplete or unordered ROC curve for {key}")
+        fpr, tpr = zip(*points, strict=True)
+        if not isclose(
+            np.trapezoid(tpr, fpr), selected[key]["val_auroc"], abs_tol=1e-12, rel_tol=0
+        ):
+            raise ValueError(f"Curve area disagrees with selected AUROC for {key}")
+    return curves
+
+
 def panel(plt, title, rows, height):
     fig, axes = plt.subplots(rows, 3, figsize=(12, height), squeeze=False, sharey="row")
     fig.subplots_adjust(
@@ -166,8 +193,40 @@ def plots(epochs, steps, selected, gains, intervals):
             )
     save_plot(plt, fig, "auroc")
 
-    fig, axes = panel(plt, "Classification BCE by update", 2, 6.25)
-    axes[0, 0].set_ylabel("Training")
+    curves = load_roc(selected)
+    fig, axes = panel(plt, "Validation ROC curves", 1, 5.06)
+    axes[0, 0].set_ylabel("True positive rate")
+    for ax, seed in zip(axes[0], SEEDS, strict=True):
+        ticks = np.linspace(0, 1, 6)
+        ax.set(
+            xlim=(0, 1),
+            ylim=(0, 1),
+            xticks=ticks,
+            yticks=ticks,
+            xlabel="False positive rate",
+            aspect="equal",
+        )
+        ax.plot([0, 1], [0, 1], color="#8899a7", lw=1.2, ls="--")
+        for i, (method, color) in enumerate(COLORS.items()):
+            key = seed, method
+            best = selected[key]
+            # Connect empirical ROC points directly so tied scores retain half credit.
+            ax.plot(*zip(*curves[key], strict=True), color=color, lw=1.7, clip_on=False)
+            ax.text(
+                0.98,
+                0.135 - 0.085 * i,
+                f"Epoch {best['epoch']}  ·  AUC {best['val_auroc']:.4f}",
+                ha="right",
+                color=color,
+                weight="bold",
+                fontsize=10,
+            )
+    save_plot(plt, fig, "roc")
+
+    fig, axes = panel(plt, "Classification BCE by update", 2, 7.0)
+    axes[0, 0].set_ylabel("Training  ·  50-update mean")
+    # Use only the displayed rolling means to scale the shared training axis.
+    axes[0, 0].set_yticks([0.3, 0.4, 0.5, 0.6, 0.7])
     axes[1, 0].set_ylabel("Validation")
     for i, seed in enumerate(SEEDS):
         top, bottom = axes[:, i]
@@ -179,9 +238,8 @@ def plots(epochs, steps, selected, gains, intervals):
             history = steps[seed, method]
             x = np.arange(1, len(history) + 1)
             y = [r["classification"] for r in history]
-            top.scatter(x, y, s=1, alpha=0.12, color=color, linewidths=0)
             top.plot(
-                x[49:], np.convolve(y, np.ones(50) / 50, "valid"), color=color, lw=1.6
+                x[49:], np.convolve(y, np.ones(50) / 50, "valid"), color=color, lw=1.5
             )
             points = [
                 (r["step"], r["val_classification"])

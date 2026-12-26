@@ -15,6 +15,8 @@ The paired participant bootstrap gave a 95% interval of **[+0.0074, +0.0816]** f
 
 ![Validation AUROC by seed and epoch, with dots at the selected epochs](figures/auroc.png)
 
+![Validation ROC curves for the selected BCE and joint checkpoints for seeds 42, 43 and 44](figures/roc.png)
+
 We used 1,458 training trials from 145 people and 318 validation trials from 30 others. We chose a common 17-epoch window retrospectively. Only epoch-end validation AUROC counted, with the earliest maximum winning. Gains use unrounded scores. The test split remains unscored.
 
 [Paired intervals](figures/gains.png) use 10,000 draws of 30 participants with replacement (seed 10). Each draw keeps participants’ trials together and uses the same sample across methods and seeds. We averaged the three gains per draw and took the 2.5th and 97.5th percentiles. The intervals condition on the selected checkpoints and exclude tuning, selection and seed uncertainty.
@@ -38,7 +40,7 @@ $$
 L = L_{\mathrm{BCE}} + L_{\mathrm{JEPA}} + 0.01 L_{\mathrm{SIGReg}}.
 $$
 
-[Classification BCE by update](figures/classification.png) shows training minibatches and their trailing 50-update mean, plus validation after each scheduled update. BCE validates every update. Joint training does so in epoch 1, then every tenth update within each epoch and at update 183.
+[Classification BCE by update](figures/classification.png) shows the trailing 50-update mean for training and the full validation loss at each scheduled check. The [update log](results/steps.csv) retains every raw minibatch loss. BCE validates every update. Joint training does so in epoch 1, then every tenth update within each epoch and at update 183.
 
 ## Reproduce
 
