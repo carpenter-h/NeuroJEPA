@@ -14,7 +14,7 @@ import torch
 from torch import nn
 
 from neurojepa.data import check_counts
-from neurojepa.protocol import EPOCHS, UPDATES, select, validate_at
+from neurojepa.protocol import EPOCHS, REPLICATION, UPDATES, select, validate_at
 from neurojepa.report import load, load_roc, summarize, table
 from neurojepa.train import evaluate, fit, reload_best
 
@@ -28,6 +28,15 @@ class ProtocolTests(unittest.TestCase):
             self.assertEqual(scheduled("bce", e), list(range(1, 184)))
             expected = list(range(1, 184)) if e == 1 else [*range(10, 181, 10), 183]
             self.assertEqual(scheduled("joint", e), expected)
+            for method in ("bce", "joint"):
+                self.assertEqual(
+                    [
+                        i
+                        for i in range(1, 184)
+                        if validate_at(method, e, i, every_ten=True)
+                    ],
+                    [*range(10, 181, 10), 183],
+                )
         self.assertEqual((EPOCHS, UPDATES), (17, 183))
 
     def test_earliest_tie_ignores_mid_epoch_and_late_peaks(self):
@@ -96,6 +105,41 @@ class ProtocolTests(unittest.TestCase):
             table(selected, gains, intervals), Path("results/table.md").read_text()
         )
 
+    def test_replication_scores_and_loss_schedule(self):
+        folder = Path("results/replication")
+        epochs, steps = load(folder, REPLICATION)
+        selected, gains, intervals = summarize(epochs, folder)
+        self.assertEqual(len(load_roc(selected, folder)), 6)
+        for seed, method, epoch, auc in [
+            (45, "bce", 4, 0.6624),
+            (45, "joint", 10, 0.7335),
+            (46, "bce", 17, 0.6797),
+            (46, "joint", 12, 0.7441),
+            (47, "bce", 14, 0.6994),
+            (47, "joint", 15, 0.7436),
+        ]:
+            best = selected[seed, method]
+            self.assertEqual((best["epoch"], round(best["val_auroc"], 4)), (epoch, auc))
+            rows = steps[seed, method]
+            self.assertEqual(sum(r["n"] for r in rows), 1458 * 17)
+            validated = [r for r in rows if r["val_loss"] is not None]
+            self.assertEqual(len(validated), 17 * 19)
+            for r in validated:
+                self.assertTrue(
+                    np.isfinite([r["val_classification"], r["val_loss"]]).all()
+                )
+                if method == "bce":
+                    self.assertEqual(r["val_loss"], r["val_classification"])
+                else:
+                    self.assertGreater(r["val_loss"], r["val_classification"])
+        self.assertEqual(round(gains["mean"], 4), 0.0599)
+        self.assertEqual(
+            [round(x, 4) for x in intervals["mean"]["ci"]], [0.0140, 0.1033]
+        )
+        self.assertEqual(
+            table(selected, gains, intervals), (folder / "table.md").read_text()
+        )
+
     def test_six_reload_results_feed_one_paired_bootstrap(self):
         rows = [{"participant": i, "y": label} for i in range(30) for label in (0, 1)]
 
@@ -151,7 +195,7 @@ class ProtocolTests(unittest.TestCase):
                 if model.classifier.weight.item() != 182
                 else (0.8 if model.student.weight.item() in (2, 3) else 0.6)
             )
-            return {"auroc": score}, None
+            return {"auroc": score, "roc": [[0, 0], [1, 1]]}, None
 
         with (
             tempfile.TemporaryDirectory() as tmp,

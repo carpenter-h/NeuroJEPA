@@ -170,7 +170,9 @@ def epoch_pass(
     return result, np.asarray(logits)
 
 
-def fit(root, weights, train, val, seed, method, device, smoke=False):
+def fit(
+    root, weights, train, val, seed, method, device, smoke=False, *, every_ten=False
+):
     root.mkdir()
     joint = method == "joint"
     updates = (len(train) + BATCH - 1) // BATCH
@@ -181,6 +183,7 @@ def fit(root, weights, train, val, seed, method, device, smoke=False):
         "seed": seed,
         "epochs": 2 if smoke else EPOCHS,
         "updates": updates,
+        "every_ten": every_ten,
         "batch": BATCH,
         "max_pairs": 32 if smoke else 512,
         "lr": 3e-5,
@@ -205,7 +208,9 @@ def fit(root, weights, train, val, seed, method, device, smoke=False):
     history = []
 
     def validate(row):
-        if validate_at(method, row["epoch"], row["batch"] + 1, updates):
+        if validate_at(
+            method, row["epoch"], row["batch"] + 1, updates, every_ten=every_ten
+        ):
             scores, _ = epoch_pass(model, val, cfg, row["epoch"])
             model.train()
             row["val"] = {
@@ -266,6 +271,7 @@ def reload_best(root, weights, val, device, seed, method, smoke):
     result, logits = epoch_pass(model, val, cfg, best["epoch"], auxiliary=False)
     if result["auroc"] != best["val_auroc"]:
         raise ValueError(f"Reloaded AUROC disagrees with epoch log in {root}")
+    save(root / "roc.json", result["roc"])
     return {"epoch": best["epoch"], "auroc": result["auroc"]}, logits
 
 
@@ -298,13 +304,17 @@ def evaluate(out, weights, val, device, seeds, smoke):
     return summary
 
 
-def run(data, weights, out, smoke=False, evaluate_only=False):
+def run(
+    data, weights, out, smoke=False, evaluate_only=False, seeds=SEEDS, every_ten=False
+):
+    if not seeds or len(set(seeds)) != len(seeds) or min(seeds) < 0:
+        raise ValueError("Provide unique nonnegative seeds")
     torch.backends.mha.set_fastpath_enabled(False)
     train, val = GeoDataset(data, "train"), GeoDataset(data, "val")
     if smoke:
         if len(train) != 6 or len(val) != 6:
             raise ValueError("Use --limit-per-split 1 for a smoke run")
-        seeds, device = SEEDS[:1], "cpu"
+        seeds, device = seeds[:1], "cpu"
         torch.set_num_threads(min(4, torch.get_num_threads()))
     else:
         check_counts(train.rows + val.rows)
@@ -312,7 +322,7 @@ def run(data, weights, out, smoke=False, evaluate_only=False):
             including_emulation=False
         ):
             raise RuntimeError("Full training and evaluation require a BF16 CUDA GPU")
-        seeds, device = SEEDS, "cuda"
+        device = "cuda"
     if not evaluate_only:
         out.mkdir(parents=True, exist_ok=False)
         for seed in seeds:
@@ -326,6 +336,7 @@ def run(data, weights, out, smoke=False, evaluate_only=False):
                     method,
                     device,
                     smoke,
+                    every_ten=every_ten,
                 )
     return evaluate(out, weights, val, device, seeds, smoke)
 
@@ -341,5 +352,11 @@ if __name__ == "__main__":
         "--smoke",
         action="store_true",
         help="Two CPU epochs per method on one visit per split",
+    )
+    parser.add_argument("--seeds", type=int, nargs="+", default=SEEDS)
+    parser.add_argument(
+        "--every-ten",
+        action="store_true",
+        help="Validate both methods every tenth update and at each epoch end",
     )
     run(**vars(parser.parse_args()))

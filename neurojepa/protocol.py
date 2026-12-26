@@ -3,15 +3,17 @@
 from math import isfinite
 
 SEEDS = (42, 43, 44)
+REPLICATION = (45, 46, 47)
 METHODS = ("bce", "joint")
 EPOCHS = 17
 BATCH = 8
 UPDATES = 183
 
 
-def validate_at(method, epoch, update, last=UPDATES):
+def validate_at(method, epoch, update, last=UPDATES, *, every_ten=False):
     """Update numbers start at one and reset each epoch."""
-    return method == "bce" or epoch == 1 or update % 10 == 0 or update == last
+    dense = not every_ten and (method == "bce" or epoch == 1)
+    return dense or update % 10 == 0 or update == last
 
 
 def select(history, updates=UPDATES):
