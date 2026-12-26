@@ -19,8 +19,11 @@ Does masked embedding prediction with SIGReg improve [GeoNIRS](https://arxiv.org
 | [42–44](results/table.md) | [+0.0452 (+0.0074 to +0.0816)](figures/gains.png) | [AUROC](figures/auroc.png) · [ROC](figures/roc.png) | [BCE](figures/classification.png) · [Log](results/steps.csv) |
 | [45–47](results/replication/table.md) | [+0.0599 (+0.0140 to +0.1033)](figures/replication/gains.png) | [AUROC](figures/replication/auroc.png) · [ROC](figures/replication/roc.png) | [BCE](figures/replication/classification.png) · [Log](results/replication/steps.csv) |
 
-![Validation AUROC by seed and epoch, with dots at the selected epochs](figures/auroc.png)
-![Validation AUROC for the additional three seeds](figures/replication/auroc.png)
+![Six-seed mean AUROC, ROC and classification loss during training and validation](figures/all/overview.png)
+
+At the selected epochs, mean validation BCE fell from **0.7336 to 0.6456**. Each seed contributes equally. The mean validation loss curve uses the 323 updates shared by all twelve runs. The mean ROC averages true positive rates at common false positive rates. The aggregate logs support individual seed intervals and the two three-seed intervals above. A six-seed participant interval requires matched trial predictions.
+
+[Selected scores](results/all/selected.csv) · [Paired gains](figures/all/gains.png) · [AUROC by seed](figures/all/auroc.png) · [ROC by seed](figures/all/roc.png) · [Loss by seed](figures/all/classification.png)
 
 We used 1,458 training trials from 145 people and 318 validation trials from 30 others. We chose a common 17-epoch window retrospectively. Only epoch-end validation AUROC counted, with the earliest maximum winning. Gains use unrounded scores. The test split remains unscored.
 
@@ -49,7 +52,7 @@ The loss plots show a trailing 50-update mean for training and full validation B
 
 ## Reproduce
 
-From the repository root, rebuild both tables and all figures offline with Python 3.12, NumPy and Matplotlib. The aggregate logs determine checkpoint selection. Intervals come from the archived bootstrap and require fresh predictions to recompute.
+From the repository root, rebuild the tables and figures offline with Python 3.12, NumPy and Matplotlib. The aggregate logs determine checkpoint selection. Intervals come from the archived bootstrap and require fresh predictions to recompute.
 
 ```sh
 python -m neurojepa.report

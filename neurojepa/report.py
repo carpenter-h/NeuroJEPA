@@ -89,6 +89,14 @@ def table(selected, gains, intervals):
     lines.append(
         f"| **Mean** | | **{a:.4f}** | | **{b:.4f}** | **{gains['mean']:+.4f}** |"
     )
+    if "mean" not in intervals:
+        lines.extend(
+            [
+                "",
+                "Gains use unrounded scores. A six-seed participant interval requires matched predictions for all twelve models.",
+            ]
+        )
+        return "\n".join(lines) + "\n"
     lo, hi = intervals["mean"]["ci"]
     lines.extend(
         [
@@ -127,7 +135,12 @@ def load_roc(selected, folder=RESULTS):
 
 
 def panel(plt, seeds, title, rows, height):
-    fig, axes = plt.subplots(rows, 3, figsize=(12, height), squeeze=False, sharey="row")
+    blocks = len(seeds) // 3
+    if blocks == 2:
+        height = height * 2 - 1.0
+    fig, axes = plt.subplots(
+        rows * blocks, 3, figsize=(12, height), squeeze=False, sharey="row"
+    )
     fig.subplots_adjust(
         left=0.075,
         right=0.98,
@@ -141,7 +154,7 @@ def panel(plt, seeds, title, rows, height):
         fig.text(
             x, 1 - 0.36 / height, label, color=COLORS[m], weight="bold", fontsize=11
         )
-    for ax, s in zip(axes[0], seeds, strict=True):
+    for ax, s in zip(axes[::rows].flat, seeds, strict=True):
         ax.set_title(f"Seed {s}", loc="left", fontsize=12, fontweight="bold", pad=10)
     for ax in axes.flat:
         ax.grid(axis="y", color="#dde5ed")
@@ -155,9 +168,7 @@ def save_plot(plt, fig, folder, name):
     plt.close(fig)
 
 
-def plots(
-    epochs, steps, selected, gains, intervals, *, folder=RESULTS, figures=FIGURES
-):
+def plots(epochs, steps, selected, gains, intervals, *, curves, figures=FIGURES):
     import matplotlib
 
     matplotlib.use("Agg")
@@ -180,8 +191,12 @@ def plots(
     seeds = seed_ids(selected)
     figures.mkdir(parents=True, exist_ok=True)
     fig, axes = panel(plt, seeds, "Validation AUROC", 1, 3.95)
-    for ax, seed in zip(axes[0], seeds, strict=True):
-        ax.set(xticks=[1, 5, 9, 13, 17], xlabel="Epoch", ylim=(0.44, 0.80))
+    for ax, seed in zip(axes.flat, seeds, strict=True):
+        ax.set(
+            xticks=[1, 5, 9, 13, 17],
+            xlabel="Epoch" if ax.get_subplotspec().is_last_row() else "",
+            ylim=(0.44, 0.80),
+        )
         for method, color in COLORS.items():
             key = seed, method
             best = selected[key]
@@ -202,17 +217,17 @@ def plots(
             )
     save_plot(plt, fig, figures, "auroc")
 
-    curves = load_roc(selected, folder)
     fig, axes = panel(plt, seeds, "Validation ROC curves", 1, 5.06)
-    axes[0, 0].set_ylabel("True positive rate")
-    for ax, seed in zip(axes[0], seeds, strict=True):
+    for ax in axes[:, 0]:
+        ax.set_ylabel("True positive rate")
+    for ax, seed in zip(axes.flat, seeds, strict=True):
         ticks = np.linspace(0, 1, 6)
         ax.set(
             xlim=(0, 1),
             ylim=(0, 1),
             xticks=ticks,
             yticks=ticks,
-            xlabel="False positive rate",
+            xlabel="False positive rate" if ax.get_subplotspec().is_last_row() else "",
             aspect="equal",
         )
         ax.plot([0, 1], [0, 1], color="#8899a7", lw=1.2, ls="--")
@@ -233,16 +248,18 @@ def plots(
     save_plot(plt, fig, figures, "roc")
 
     fig, axes = panel(plt, seeds, "Classification BCE by update", 2, 7.0)
-    axes[0, 0].set_ylabel("Training  ·  50-update mean")
-    # Use only the displayed rolling means to scale the shared training axis.
-    axes[0, 0].set_yticks([0.3, 0.4, 0.5, 0.6, 0.7])
-    axes[1, 0].set_ylabel("Validation")
+    for top, bottom in zip(axes[::2, 0], axes[1::2, 0], strict=True):
+        top.set_ylabel("Training  ·  50-update mean")
+        top.set_yticks([0.3, 0.4, 0.5, 0.6, 0.7])
+        bottom.set_ylabel("Validation")
     for i, seed in enumerate(seeds):
-        top, bottom = axes[:, i]
+        block, col = divmod(i, 3)
+        top, bottom = axes[block * 2 : block * 2 + 2, col]
         for ax in (top, bottom):
             ax.set(xticks=[1, 1000, 2000, 3111], xlim=(1, EPOCHS * UPDATES))
         top.tick_params(labelbottom=False)
-        bottom.set_xlabel("Optimizer update")
+        if bottom.get_subplotspec().is_last_row():
+            bottom.set_xlabel("Optimizer update")
         for method, color in COLORS.items():
             history = steps[seed, method]
             x = np.arange(1, len(history) + 1)
@@ -256,9 +273,14 @@ def plots(
                 if r["val_classification"] is not None
             ]
             bottom.plot(*zip(*points, strict=True), color=color, lw=1.3)
+    if len(seeds) == 6:
+        for row in (0, 1):
+            limits = [ax.get_ylim() for ax in axes[row::2, 0]]
+            for ax in axes[row::2, 0]:
+                ax.set_ylim(min(a for a, _ in limits), max(b for _, b in limits))
     save_plot(plt, fig, figures, "classification")
 
-    fig, ax = plt.subplots(figsize=(10, 3.4))
+    fig, ax = plt.subplots(figsize=(10, 3.4 if len(seeds) == 3 else 5.5))
     fig.subplots_adjust(left=0.12, right=0.67, top=0.75, bottom=0.22)
     fig.text(0.035, 0.87, "Paired AUROC gain", fontsize=17, weight="bold")
     fig.text(0.695, 0.78, "Gain and 95% interval", fontsize=11, weight="bold")
@@ -266,22 +288,25 @@ def plots(
     if tuple(seeds) == REPLICATION:
         ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(nbins=7))
     ax.set(
-        yticks=range(4),
+        yticks=range(len(seeds) + 1),
         yticklabels=["Mean", *(f"Seed {s}" for s in reversed(seeds))],
-        ylim=(-0.55, 3.55),
+        ylim=(-0.55, len(seeds) + 0.55),
         xlabel="Joint minus BCE",
     )
     ax.tick_params(length=0, pad=7)
     for i, k in enumerate(reversed(gains)):
         gain = gains[k]
-        lo, hi = intervals[k]["ci"]
         color = INK if i == 0 else COLORS["joint"]
-        ax.plot([lo, hi], [i, i], lw=2.5, color=color, solid_capstyle="round")
+        label = f"{gain:+.4f}  ·  six-seed mean"
+        if k in intervals:
+            lo, hi = intervals[k]["ci"]
+            label = f"{gain:+.4f}  [{lo:+.4f}, {hi:+.4f}]"
+            ax.plot([lo, hi], [i, i], lw=2.5, color=color, solid_capstyle="round")
         ax.scatter(gain, i, s=80, color=color, marker="D" if i == 0 else "o", zorder=3)
         ax.text(
             1.045,
             i,
-            f"{gain:+.4f}  [{lo:+.4f}, {hi:+.4f}]",
+            label,
             transform=ax.get_yaxis_transform(),
             va="center",
             weight="bold" if i == 0 else "normal",
@@ -289,27 +314,222 @@ def plots(
     save_plot(plt, fig, figures, "gains")
 
 
+def mean_roc(curves, method):
+    """Average TPR at shared FPRs, preserving both ends of vertical segments."""
+    import numpy as np
+
+    grid = np.unique([x for curve in curves.values() for x, _ in curve])
+    values = []
+    for seed in seed_ids(curves):
+        curve = curves[seed, method]
+        x, y = np.asarray(curve).T
+        # Interpolate within sloped edges and restore both limits at each knot.
+        tpr = np.repeat(np.interp(grid, x, y), 2)
+        knots, first, counts = np.unique(x, return_index=True, return_counts=True)
+        slots = np.searchsorted(grid, knots) * 2
+        tpr[slots] = y[first]
+        tpr[slots + 1] = y[first + counts - 1]
+        values.append(tpr)
+    return np.repeat(grid, 2), np.mean(values, axis=0)
+
+
+def mean_series(epochs, steps, curves, method):
+    import numpy as np
+
+    keys = [(s, method) for s in seed_ids(steps)]
+    auroc = np.mean([[r["val_auroc"] for r in epochs[k]] for k in keys], axis=0)
+    train = np.mean([[r["classification"] for r in steps[k]] for k in keys], axis=0)
+    train = np.convolve(train, np.ones(50) / 50, "valid")
+    # Compare exactly the same updates across seeds and methods.
+    updates = [
+        r["step"]
+        for r in steps[keys[0]]
+        if validate_at(
+            method, r["epoch"], (r["step"] - 1) % UPDATES + 1, every_ten=True
+        )
+    ]
+    val = np.mean(
+        [[steps[k][i - 1]["val_classification"] for i in updates] for k in keys], axis=0
+    )
+    return {
+        "auroc": (np.arange(1, EPOCHS + 1), auroc),
+        "roc": mean_roc(curves, method),
+        "training": (np.arange(50, len(train) + 50), train),
+        "validation": (np.array(updates), val),
+    }
+
+
+def overview(epochs, steps, selected, curves, folder, figures):
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8.1))
+    fig.subplots_adjust(
+        left=0.085, right=0.975, top=0.805, bottom=0.105, wspace=0.23, hspace=0.51
+    )
+    fig.text(0.04, 0.937, "Six-seed averages", size=20, weight="bold")
+    fig.text(
+        0.04,
+        0.893,
+        "Seeds 42–47   ·   318 validation trials   ·   30 participants",
+        color=MUTED,
+        size=11,
+    )
+    fig.text(0.67, 0.938, "BCE", color=COLORS["bce"], weight="bold", size=12)
+    fig.text(
+        0.765,
+        0.938,
+        "BCE + JEPA + SIGReg",
+        color=COLORS["joint"],
+        weight="bold",
+        size=12,
+    )
+    fields = [
+        ("auroc", "Validation AUROC", "Epoch", [1, 5, 9, 13, 17]),
+        ("roc", "ROC at selected epochs", "False positive rate", np.linspace(0, 1, 6)),
+        (
+            "training",
+            "Training BCE  ·  50-update mean",
+            "Optimizer update",
+            [1, 1000, 2000, 3111],
+        ),
+        (
+            "validation",
+            "Validation BCE  ·  matched updates",
+            "Optimizer update",
+            [1, 1000, 2000, 3111],
+        ),
+    ]
+    series = {m: mean_series(epochs, steps, curves, m) for m in METHODS}
+    for ax, (field, title, xlabel, ticks) in zip(axes.flat, fields, strict=True):
+        ax.set_title(title, loc="left", pad=12, fontsize=13, weight="bold")
+        ax.set(xlabel=xlabel, xticks=ticks, xlim=(ticks[0], ticks[-1]))
+        ax.grid(axis="y", color="#dde5ed")
+        ax.set_axisbelow(True)
+        ax.tick_params(length=0, pad=6)
+        if field == "roc":
+            ax.set(ylim=(0, 1), ylabel="True positive rate")
+            ax.plot([0, 1], [0, 1], ls="--", lw=1.2, color="#8a99a8")
+        for i, m in enumerate(METHODS):
+            x, y = series[m][field]
+            ax.plot(
+                x,
+                y,
+                color=COLORS[m],
+                lw=2 if field in ("roc", "auroc") else 1.6,
+                marker="o" if field == "auroc" else None,
+                ms=4,
+                clip_on=False,
+            )
+            if field == "roc":
+                auc = mean(selected[s, m]["val_auroc"] for s in seed_ids(selected))
+                if not isclose(np.trapezoid(y, x), auc, abs_tol=1e-12, rel_tol=0):
+                    raise ValueError("Average ROC disagrees with mean AUROC")
+                ax.text(
+                    0.97,
+                    0.17 - 0.11 * i,
+                    f"AUC {auc:.4f}",
+                    color=COLORS[m],
+                    ha="right",
+                    weight="bold",
+                )
+        with (folder / f"mean_{field}.csv").open("w") as out:
+            writer = csv.writer(out, lineterminator="\n")
+            writer.writerow(
+                [{"roc": "fpr", "auroc": "epoch"}.get(field, "step"), *METHODS]
+            )
+            if not np.array_equal(series["bce"][field][0], series["joint"][field][0]):
+                raise ValueError("Mean curves require a common grid")
+            writer.writerows(
+                zip(x, *(series[m][field][1] for m in METHODS), strict=True)
+            )
+    fig.text(
+        0.085,
+        0.02,
+        "The ROC curves use each seed’s best epoch. Validation loss uses the 323 updates shared by all twelve runs.",
+        size=10,
+        color=MUTED,
+    )
+    save_plot(plt, fig, figures, "overview")
+
+
+def combined(epochs, steps, curves, intervals):
+    seeds = seed_ids(epochs)
+    selected = {k: select(rows) for k, rows in epochs.items()}
+    gains = {
+        str(s): selected[s, "joint"]["val_auroc"] - selected[s, "bce"]["val_auroc"]
+        for s in seeds
+    }
+    gains["mean"] = mean(gains.values())
+    folder, figures = RESULTS / "all", FIGURES / "all"
+    folder.mkdir(exist_ok=True)
+    output = table(selected, gains, intervals)
+    (folder / "table.md").write_text(output)
+    print(output)
+    with (folder / "selected.csv").open("w") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(
+            [
+                "seed",
+                "bce_epoch",
+                "bce_auroc",
+                "joint_epoch",
+                "joint_auroc",
+                "gain",
+                "bce_classification",
+                "joint_classification",
+            ]
+        )
+        for s in seeds:
+            a, b = (selected[s, m] for m in METHODS)
+            writer.writerow(
+                [
+                    s,
+                    a["epoch"],
+                    a["val_auroc"],
+                    b["epoch"],
+                    b["val_auroc"],
+                    gains[str(s)],
+                    a["val_classification"],
+                    b["val_classification"],
+                ]
+            )
+        writer.writerow(
+            [
+                "mean",
+                "",
+                mean(selected[s, "bce"]["val_auroc"] for s in seeds),
+                "",
+                mean(selected[s, "joint"]["val_auroc"] for s in seeds),
+                gains["mean"],
+                *(
+                    mean(selected[s, m]["val_classification"] for s in seeds)
+                    for m in METHODS
+                ),
+            ]
+        )
+    plots(epochs, steps, selected, gains, intervals, curves=curves, figures=figures)
+    overview(epochs, steps, selected, curves, folder, figures)
+
+
 def main():
-    all_selected = {}
+    all_epochs, all_steps, all_curves, intervals = {}, {}, {}, {}
     for seeds, folder, figures in (
         (SEEDS, RESULTS, FIGURES),
         (REPLICATION, RESULTS / "replication", FIGURES / "replication"),
     ):
         epochs, steps = load(folder, seeds)
         stats = summarize(epochs, folder)
+        curves = load_roc(stats[0], folder)
         output = table(*stats)
         (folder / "table.md").write_text(output)
         print(output)
-        plots(epochs, steps, *stats, folder=folder, figures=figures)
-        all_selected.update(stats[0])
-
-    means = [
-        mean(all_selected[s, m]["val_auroc"] for s in seed_ids(all_selected))
-        for m in METHODS
-    ]
-    print(
-        f"Six-seed means   BCE {means[0]:.4f}   Joint {means[1]:.4f}   Gain {means[1] - means[0]:+.4f}"
-    )
+        plots(epochs, steps, *stats, curves=curves, figures=figures)
+        all_epochs.update(epochs)
+        all_steps.update(steps)
+        all_curves.update(curves)
+        intervals.update({str(s): stats[2][str(s)] for s in seeds})
+    combined(all_epochs, all_steps, all_curves, intervals)
 
 
 if __name__ == "__main__":

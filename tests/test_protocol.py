@@ -1,6 +1,7 @@
 """Selection, matched validation, and checkpoint safeguards."""
 
 import contextlib
+import csv
 import io
 import json
 import tempfile
@@ -14,8 +15,16 @@ import torch
 from torch import nn
 
 from neurojepa.data import check_counts
-from neurojepa.protocol import EPOCHS, REPLICATION, UPDATES, select, validate_at
-from neurojepa.report import load, load_roc, summarize, table
+from neurojepa.protocol import (
+    EPOCHS,
+    METHODS,
+    REPLICATION,
+    SEEDS,
+    UPDATES,
+    select,
+    validate_at,
+)
+from neurojepa.report import load, load_roc, mean_series, summarize, table
 from neurojepa.train import evaluate, fit, reload_best
 
 
@@ -139,6 +148,64 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(
             table(selected, gains, intervals), (folder / "table.md").read_text()
         )
+
+    def test_six_seed_average_curves_and_shared_updates(self):
+        epochs, steps, curves, selected = {}, {}, {}, {}
+        for seeds, path in [
+            (SEEDS, Path("results")),
+            (REPLICATION, Path("results/replication")),
+        ]:
+            e, s = load(path, seeds)
+            best, _, _ = summarize(e, path)
+            epochs.update(e)
+            steps.update(s)
+            curves.update(load_roc(best, path))
+            selected.update(best)
+        self.assertEqual(len(selected), 12)
+        expected_steps = [
+            183 * e + j for e in range(17) for j in [*range(10, 181, 10), 183]
+        ]
+        for m in METHODS:
+            series = mean_series(epochs, steps, curves, m)
+            x, y = series["roc"]
+            self.assertTrue(np.all(np.diff(x) >= 0))
+            self.assertTrue(np.all(np.diff(y) >= -1e-14))
+            auc = np.mean([selected[s, m]["val_auroc"] for s in range(42, 48)])
+            self.assertAlmostEqual(np.trapezoid(y, x), auc, places=12)
+            updates, loss = series["validation"]
+            np.testing.assert_array_equal(updates, expected_steps)
+            np.testing.assert_allclose(
+                loss,
+                [
+                    np.mean(
+                        [
+                            steps[s, m][step - 1]["val_classification"]
+                            for s in range(42, 48)
+                        ]
+                    )
+                    for step in expected_steps
+                ],
+            )
+            self.assertEqual(len(series["training"][1]), 3062)
+            self.assertEqual(len(series["auroc"][1]), 17)
+        with Path("results/all/selected.csv").open() as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(
+            [r["seed"] for r in rows], ["42", "43", "44", "45", "46", "47", "mean"]
+        )
+        for field in (
+            "bce_auroc",
+            "joint_auroc",
+            "gain",
+            "bce_classification",
+            "joint_classification",
+        ):
+            self.assertAlmostEqual(
+                float(rows[-1][field]),
+                np.mean([float(r[field]) for r in rows[:-1]]),
+                places=12,
+            )
+        self.assertEqual(round(float(rows[-1]["gain"]), 4), 0.0525)
 
     def test_six_reload_results_feed_one_paired_bootstrap(self):
         rows = [{"participant": i, "y": label} for i in range(30) for label in (0, 1)]
