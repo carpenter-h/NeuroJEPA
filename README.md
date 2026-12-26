@@ -2,6 +2,8 @@
 
 Does masked embedding prediction with SIGReg improve [GeoNIRS](https://arxiv.org/abs/2610.17845) fine-tuning for two-object versus four-object recall? On the [Kernel Cognitive Aging](https://huggingface.co/datasets/KernelCo/cognitive-aging/tree/b55fbdcbffc7705f3f2b5b2c32203c41f995fe65) validation split, adding JEPA and SIGReg increased mean AUROC by **0.0525** across six seeds. The paired participant bootstrap gave a 95% interval of **[+0.0117, +0.0911]** for the mean gain.
 
+Read the [technical report](REPORT.md) for the data preprocessing steps, model architecture, training equations, and six-seed evaluation.
+
 ## Validation results
 
 | Seed | BCE epoch | BCE AUROC | Joint epoch | Joint AUROC | Gain |
