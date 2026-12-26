@@ -8,4 +8,4 @@
 | 47 | 14 | 0.6994 | 15 | 0.7436 | +0.0441 |
 | **Mean** | | **0.6787** | | **0.7313** | **+0.0525** |
 
-Gains use unrounded scores. A six-seed participant interval requires matched predictions for all twelve models.
+The paired participant bootstrap gave a 95% interval of **[+0.0117, +0.0911]** for the mean gain.

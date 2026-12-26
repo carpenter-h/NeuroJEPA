@@ -1,6 +1,6 @@
 # NeuroJEPA
 
-Does masked embedding prediction with SIGReg improve [GeoNIRS](https://arxiv.org/abs/2610.17845) fine-tuning for two-object versus four-object recall? On the [Kernel Cognitive Aging](https://huggingface.co/datasets/KernelCo/cognitive-aging/tree/b55fbdcbffc7705f3f2b5b2c32203c41f995fe65) validation split, adding JEPA and SIGReg increased mean AUROC by **0.0525** across six seeds. The mean gain was **0.0452** for the original three seeds and **0.0599** for three additional seeds on the same participants.
+Does masked embedding prediction with SIGReg improve [GeoNIRS](https://arxiv.org/abs/2610.17845) fine-tuning for two-object versus four-object recall? On the [Kernel Cognitive Aging](https://huggingface.co/datasets/KernelCo/cognitive-aging/tree/b55fbdcbffc7705f3f2b5b2c32203c41f995fe65) validation split, adding JEPA and SIGReg increased mean AUROC by **0.0525** across six seeds. The paired participant bootstrap gave a 95% interval of **[+0.0117, +0.0911]** for the mean gain.
 
 ## Validation results
 
@@ -18,16 +18,17 @@ Does masked embedding prediction with SIGReg improve [GeoNIRS](https://arxiv.org
 |---|---|---|---|
 | [42–44](results/table.md) | [+0.0452 (+0.0074 to +0.0816)](figures/gains.png) | [AUROC](figures/auroc.png) · [ROC](figures/roc.png) | [BCE](figures/classification.png) · [Log](results/steps.csv) |
 | [45–47](results/replication/table.md) | [+0.0599 (+0.0140 to +0.1033)](figures/replication/gains.png) | [AUROC](figures/replication/auroc.png) · [ROC](figures/replication/roc.png) | [BCE](figures/replication/classification.png) · [Log](results/replication/steps.csv) |
+| [42–47](results/all/table.md) | [+0.0525 (+0.0117 to +0.0911)](figures/all/gains.png) | [AUROC](figures/all/auroc.png) · [ROC](figures/all/roc.png) | [BCE](figures/all/classification.png) · [Mean log](results/all/mean_validation.csv) |
 
 ![Six-seed mean AUROC, ROC and classification loss during training and validation](figures/all/overview.png)
 
-At the selected epochs, mean validation BCE fell from **0.7336 to 0.6456**. Each seed contributes equally. The mean validation loss curve uses the 323 updates shared by all twelve runs. The mean ROC averages true positive rates at common false positive rates. The aggregate logs support individual seed intervals and the two three-seed intervals above. A six-seed participant interval requires matched trial predictions.
+At the selected epochs, mean validation BCE fell from **0.7336 to 0.6456**. Each seed contributes equally. The mean validation loss curve uses the 323 updates shared by all twelve runs. The mean ROC averages true positive rates at common false positive rates.
 
 [Selected scores](results/all/selected.csv) · [Paired gains](figures/all/gains.png) · [AUROC by seed](figures/all/auroc.png) · [ROC by seed](figures/all/roc.png) · [Loss by seed](figures/all/classification.png)
 
 We used 1,458 training trials from 145 people and 318 validation trials from 30 others. We chose a common 17-epoch window retrospectively. Only epoch-end validation AUROC counted, with the earliest maximum winning. Gains use unrounded scores. The test split remains unscored.
 
-Each three-seed interval uses 10,000 draws of 30 participants with replacement (seed 10). Each draw keeps participants’ trials together and uses the same sample across methods and seeds. We averaged the three gains per draw and took the 2.5th and 97.5th percentiles. The intervals condition on the selected checkpoints and exclude tuning, selection and seed uncertainty.
+We reloaded all 12 selected checkpoints and reproduced their validation AUROC and BCE exactly. For each of 10,000 bootstrap draws (seed 10), we sampled 30 participants with replacement and kept each person’s trials together. We used the same draw for all 12 models, computed joint minus BCE AUROC for each seed, then averaged those gains within each reported seed group. The 2.5th and 97.5th percentiles give the 95% intervals. These intervals condition on the selected checkpoints and exclude tuning, selection and seed uncertainty.
 
 We reused validation participants for tuning. Fixed trial orders may reveal timing or session cues. Labels denote assigned load. These results cannot establish recall correctness, memory-specific decoding or the separate effects of JEPA and SIGReg.
 
@@ -52,7 +53,7 @@ The loss plots show a trailing 50-update mean for training and full validation B
 
 ## Reproduce
 
-From the repository root, rebuild the tables and figures offline with Python 3.12, NumPy and Matplotlib. The aggregate logs determine checkpoint selection. Intervals come from the archived bootstrap and require fresh predictions to recompute.
+From the repository root, rebuild the tables and figures offline with Python 3.12, NumPy and Matplotlib. The aggregate logs determine checkpoint selection. The chart reads the [six-seed estimate](results/all/bootstrap.json). Recomputing it requires validation predictions for all six model pairs in the same trial order. Pass the validation rows and six pairs of BCE and joint logits to `neurojepa.metrics.paired`.
 
 ```sh
 python -m neurojepa.report

@@ -207,6 +207,20 @@ class ProtocolTests(unittest.TestCase):
             )
         self.assertEqual(round(float(rows[-1]["gain"]), 4), 0.0525)
 
+    def test_six_seed_participant_interval(self):
+        pooled = json.loads(Path("results/all/bootstrap.json").read_text())
+        self.assertEqual(pooled["seeds"], list(SEEDS + REPLICATION))
+        self.assertEqual(
+            (pooled["participants"], pooled["draws"], pooled["seed"]), (30, 10000, 10)
+        )
+        with Path("results/all/selected.csv").open() as f:
+            scores = list(csv.DictReader(f))[:-1]
+        self.assertAlmostEqual(
+            pooled["delta"], np.mean([float(row["gain"]) for row in scores]), places=12
+        )
+        self.assertEqual([round(x, 4) for x in pooled["ci"]], [0.0117, 0.0911])
+        self.assertIn("[+0.0117, +0.0911]", Path("results/all/table.md").read_text())
+
     def test_six_reload_results_feed_one_paired_bootstrap(self):
         rows = [{"participant": i, "y": label} for i in range(30) for label in (0, 1)]
 

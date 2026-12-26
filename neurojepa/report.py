@@ -89,14 +89,6 @@ def table(selected, gains, intervals):
     lines.append(
         f"| **Mean** | | **{a:.4f}** | | **{b:.4f}** | **{gains['mean']:+.4f}** |"
     )
-    if "mean" not in intervals:
-        lines.extend(
-            [
-                "",
-                "Gains use unrounded scores. A six-seed participant interval requires matched predictions for all twelve models.",
-            ]
-        )
-        return "\n".join(lines) + "\n"
     lo, hi = intervals["mean"]["ci"]
     lines.extend(
         [
@@ -297,11 +289,9 @@ def plots(epochs, steps, selected, gains, intervals, *, curves, figures=FIGURES)
     for i, k in enumerate(reversed(gains)):
         gain = gains[k]
         color = INK if i == 0 else COLORS["joint"]
-        label = f"{gain:+.4f}  ·  six-seed mean"
-        if k in intervals:
-            lo, hi = intervals[k]["ci"]
-            label = f"{gain:+.4f}  [{lo:+.4f}, {hi:+.4f}]"
-            ax.plot([lo, hi], [i, i], lw=2.5, color=color, solid_capstyle="round")
+        lo, hi = intervals[k]["ci"]
+        label = f"{gain:+.4f}  [{lo:+.4f}, {hi:+.4f}]"
+        ax.plot([lo, hi], [i, i], lw=2.5, color=color, solid_capstyle="round")
         ax.scatter(gain, i, s=80, color=color, marker="D" if i == 0 else "o", zorder=3)
         ax.text(
             1.045,
@@ -463,6 +453,17 @@ def combined(epochs, steps, curves, intervals):
     gains["mean"] = mean(gains.values())
     folder, figures = RESULTS / "all", FIGURES / "all"
     folder.mkdir(exist_ok=True)
+    pooled = json.loads((folder / "bootstrap.json").read_text())
+    if (
+        pooled["seeds"] != seeds
+        or pooled["participants"] != 30
+        or pooled["draws"] != 10000
+        or pooled["seed"] != 10
+        or not isclose(pooled["delta"], gains["mean"], rel_tol=0, abs_tol=1e-12)
+        or not -1 <= pooled["ci"][0] <= pooled["ci"][1] <= 1
+    ):
+        raise ValueError("Combined bootstrap does not match the six-seed comparison")
+    intervals = {**intervals, "mean": pooled}
     output = table(selected, gains, intervals)
     (folder / "table.md").write_text(output)
     print(output)
